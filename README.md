@@ -8,11 +8,11 @@ A lightweight native Windows clipboard manager written in C++ with the Win32 API
 
 | Main window | Filter |
 | --- | --- |
-| ![Main window](screenshots/main-window.png) | ![Filter drop-down](screenshots/filter.png) |
+| ![Main window](Screenshots/main-window.png) | ![Filter drop-down](Screenshots/filter.png) |
 
 | Settings | About |
 | --- | --- |
-| ![Settings](screenshots/settings.png) | ![About window](screenshots/about.png) |
+| ![Settings](Screenshots/settings.png) | ![About window](Screenshots/about.png) |
 
 ## Features
 
