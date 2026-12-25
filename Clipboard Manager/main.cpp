@@ -191,50 +191,12 @@ static void Capture(HWND w){
 // About guide: a thin line scroll bar in place of the wide Windows one
 static HWND g_guide,g_thin;
 static WNDPROC g_oldGuide;
-static int g_line=16,g_rows=1,g_wheel=0,g_grab=-1,g_top=0; // line height, visible lines, drag offset inside the thumb
-static bool g_over=false;
+static int g_line=16,g_rows=1,g_wheel=0,g_top=0; // line height, visible lines
 static int TopLine(){ return (int)CallWindowProcW(g_oldGuide,g_guide,EM_GETFIRSTVISIBLELINE,0,0); } // not SendMessage: GuideProc calls this, so it would call itself forever
-static int MaxTop(){ return std::max(0,(int)SendMessageW(g_guide,EM_GETLINECOUNT,0,0)-g_rows); }
-static void ScrollGuide(int top){ SendMessageW(g_guide,EM_LINESCROLL,0,std::max(0,std::min(top,MaxTop()))-TopLine()); }
-static RECT Thumb(){
-    RECT c; GetClientRect(g_thin,&c); int max=MaxTop(); if(!max){ SetRectEmpty(&c); return c; }
-    int h=std::max(Px(28),MulDiv(c.bottom,g_rows,max+g_rows)),y=MulDiv(c.bottom-h,std::min(TopLine(),max),max);
-    RECT t={0,y,c.right,y+h}; return t;
-}
-static LRESULT CALLBACK ThinProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
-    int y=(short)HIWORD(lp);
-    switch(m){
-    case WM_ERASEBKGND: return 1;
-    case WM_PAINT:{
-        PAINTSTRUCT ps; HDC dc=BeginPaint(w,&ps); RECT c; GetClientRect(w,&c); FillRect(dc,&c,g_brush);
-        RECT t=Thumb();
-        if(!IsRectEmpty(&t)){
-            bool hot=g_over||g_grab>=0; int wd=Px(hot?5:3); t.left=(c.right-wd)/2; t.right=t.left+wd;
-            HBRUSH br=CreateSolidBrush(g_dark?(hot?RGB(170,170,170):RGB(115,115,115)):(hot?RGB(110,110,110):RGB(165,165,165)));
-            HGDIOBJ ob=SelectObject(dc,br),op=SelectObject(dc,GetStockObject(NULL_PEN));
-            RoundRect(dc,t.left,t.top,t.right+1,t.bottom+1,wd,wd);
-            SelectObject(dc,ob); SelectObject(dc,op); DeleteObject(br);
-        }
-        EndPaint(w,&ps); return 0; }
-    case WM_LBUTTONDOWN:{
-        RECT t=Thumb(); if(IsRectEmpty(&t)) return 0;
-        if(y<t.top) ScrollGuide(TopLine()-g_rows);
-        else if(y>=t.bottom) ScrollGuide(TopLine()+g_rows);
-        else { g_grab=y-t.top; SetCapture(w); InvalidateRect(w,NULL,FALSE); }
-        return 0; }
-    case WM_MOUSEMOVE:
-        if(!g_over){ g_over=true; TRACKMOUSEEVENT e={sizeof e,TME_LEAVE,w,0}; TrackMouseEvent(&e); InvalidateRect(w,NULL,FALSE); }
-        if(g_grab>=0){
-            RECT c; GetClientRect(w,&c); RECT t=Thumb(); int room=c.bottom-(t.bottom-t.top);
-            if(room>0) ScrollGuide(MulDiv(std::max(0,std::min(y-g_grab,room)),MaxTop(),room));
-        }
-        return 0;
-    case WM_MOUSELEAVE: g_over=false; InvalidateRect(w,NULL,FALSE); return 0;
-    case WM_LBUTTONUP: if(g_grab>=0) ReleaseCapture(); return 0;
-    case WM_CAPTURECHANGED: g_grab=-1; InvalidateRect(w,NULL,FALSE); return 0;
-    }
-    return DefWindowProcW(w,m,wp,lp);
-}
+static int GuideRows(){ return g_rows; }
+static int GuideLines(){ return (int)SendMessageW(g_guide,EM_GETLINECOUNT,0,0); }
+static void ScrollGuide(int top){ SendMessageW(g_guide,EM_LINESCROLL,0,std::max(0,std::min(top,std::max(0,GuideLines()-g_rows)))-TopLine()); }
+static ThinBar g_gthin={TopLine,GuideRows,GuideLines,ScrollGuide,-1,false};
 static LRESULT CALLBACK GuideProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
     LRESULT res=0;
     if(m==WM_MOUSEWHEEL){ // an edit box without its own scroll bar ignores the wheel
@@ -311,9 +273,7 @@ static void ShowAbout(){
       g_line=std::max(1,(int)tm.tmHeight); g_rows=std::max(1,Px(284)/g_line); }
     SetWindowPos(g_guide,NULL,0,0,Px(386),g_rows*g_line,SWP_NOMOVE|SWP_NOZORDER); // whole lines only, none cut in half
     g_oldGuide=(WNDPROC)SetWindowLongPtrW(g_guide,GWLP_WNDPROC,(LONG_PTR)GuideProc);
-    WNDCLASSW sc={}; sc.lpfnWndProc=ThinProc; sc.hInstance=hi; sc.lpszClassName=L"ClipboardManagerThin";
-    sc.hCursor=LoadCursor(NULL,IDC_ARROW); RegisterClassW(&sc);
-    g_top=0; g_wheel=0; g_over=false; g_thin=Ctl(g_about,sc.lpszClassName,L"",0,403,94,9,288,0);
+    g_top=0; g_wheel=0; g_thin=NewThinBar(g_about,&g_gthin,Px(403),Px(94),Px(9),Px(288));
     ApplyTheme(); // dark or light title bar and scroll bar
     ShowWindow(g_about,SW_SHOW); SetForegroundWindow(g_about); SetFocus(g_guide); SendMessageW(g_guide,EM_SETSEL,0,0); HideCaret(g_guide);
 }

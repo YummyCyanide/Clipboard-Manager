@@ -38,10 +38,10 @@ static void Pump(HWND d){
 static bool ConfirmExit(){
     if(g_confirm) return false;
     g_confirm=true;
-    HWND d=Dlg(NULL,340,118);
-    Ctl(d,L"STATIC",L"You are about to close Clipboard Manager.\nAre you sure, you want to?",SS_CENTER,10,18,320,44,0);
-    Ctl(d,L"BUTTON",L"Yes",WS_TABSTOP,80,76,82,28,IDYES);
-    HWND no=Ctl(d,L"BUTTON",L"No",WS_TABSTOP|BS_DEFPUSHBUTTON,178,76,82,28,IDNO);
+    HWND d=Dlg(NULL,270,104);
+    Ctl(d,L"STATIC",L"You are about to close Clipboard Manager.\nAre you sure, you want to?",SS_CENTER,8,17,254,34,0);
+    Ctl(d,L"BUTTON",L"Yes",WS_TABSTOP,59,64,70,24,IDYES);
+    HWND no=Ctl(d,L"BUTTON",L"No",WS_TABSTOP|BS_DEFPUSHBUTTON,141,64,70,24,IDNO);
     ShowWindow(d,SW_SHOW); SetForegroundWindow(d); SetFocus(no);
     while(!g_dlgAns){ WaitMessage(); Pump(d); }
     DestroyWindow(d); g_confirm=false;

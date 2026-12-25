@@ -624,6 +624,76 @@ static void SelectAll(bool edit){
 static void SetFilter(int f){
     g_filter=f; SendMessageW(g_drop,CB_SETCURSEL,f,0); InvalidateRect(g_drop,NULL,TRUE); Apply(0);
 }
+// thin line scroll bar in place of the wide Windows one (history list and About guide)
+struct ThinBar { int (*top)(); int (*rows)(); int (*total)(); void (*to)(int); int grab; bool over; };
+static int Px(int v); // export.h
+static int MaxTop(const ThinBar* b){ return std::max(0,b->total()-b->rows()); }
+static RECT ThumbRect(HWND w,const ThinBar* b){
+    RECT c; GetClientRect(w,&c); int max=MaxTop(b); if(!max){ SetRectEmpty(&c); return c; }
+    int h=std::max(Px(28),MulDiv(c.bottom,b->rows(),max+b->rows())),y=MulDiv(c.bottom-h,std::min(b->top(),max),max);
+    RECT t={0,y,c.right,y+h}; return t;
+}
+static LRESULT CALLBACK ThinProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
+    ThinBar* b=(ThinBar*)GetWindowLongPtrW(w,GWLP_USERDATA);
+    if(!b) return DefWindowProcW(w,m,wp,lp);
+    int y=(short)HIWORD(lp);
+    switch(m){
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT:{
+        PAINTSTRUCT ps; HDC dc=BeginPaint(w,&ps); RECT c; GetClientRect(w,&c); FillRect(dc,&c,g_brush);
+        RECT t=ThumbRect(w,b);
+        if(!IsRectEmpty(&t)){
+            bool hot=b->over||b->grab>=0; int wd=Px(hot?5:3); t.left=(c.right-wd)/2; t.right=t.left+wd;
+            HBRUSH br=CreateSolidBrush(g_dark?(hot?RGB(170,170,170):RGB(115,115,115)):(hot?RGB(110,110,110):RGB(165,165,165)));
+            HGDIOBJ ob=SelectObject(dc,br),op=SelectObject(dc,GetStockObject(NULL_PEN));
+            RoundRect(dc,t.left,t.top,t.right+1,t.bottom+1,wd,wd);
+            SelectObject(dc,ob); SelectObject(dc,op); DeleteObject(br);
+        }
+        EndPaint(w,&ps); return 0; }
+    case WM_LBUTTONDOWN:{
+        RECT t=ThumbRect(w,b); if(IsRectEmpty(&t)) return 0;
+        if(y<t.top) b->to(b->top()-b->rows());
+        else if(y>=t.bottom) b->to(b->top()+b->rows());
+        else { b->grab=y-t.top; SetCapture(w); }
+        InvalidateRect(w,NULL,FALSE); return 0; }
+    case WM_MOUSEMOVE:
+        if(!b->over){ b->over=true; TRACKMOUSEEVENT e={sizeof e,TME_LEAVE,w,0}; TrackMouseEvent(&e); InvalidateRect(w,NULL,FALSE); }
+        if(b->grab>=0){
+            RECT c; GetClientRect(w,&c); RECT t=ThumbRect(w,b); int room=c.bottom-(t.bottom-t.top);
+            if(room>0) b->to(MulDiv(std::max(0,std::min(y-b->grab,room)),MaxTop(b),room));
+        }
+        return 0;
+    case WM_MOUSELEAVE: b->over=false; InvalidateRect(w,NULL,FALSE); return 0;
+    case WM_LBUTTONUP: if(b->grab>=0) ReleaseCapture(); return 0;
+    case WM_CAPTURECHANGED: b->grab=-1; InvalidateRect(w,NULL,FALSE); return 0;
+    }
+    return DefWindowProcW(w,m,wp,lp);
+}
+static HWND NewThinBar(HWND parent,ThinBar* b,int x,int y,int cx,int cy){
+    HINSTANCE hi=GetModuleHandleW(NULL);
+    WNDCLASSW c={}; c.lpfnWndProc=ThinProc; c.hInstance=hi; c.lpszClassName=L"ClipboardManagerThin";
+    c.hCursor=LoadCursor(NULL,IDC_ARROW); RegisterClassW(&c);
+    b->grab=-1; b->over=false;
+    HWND w=CreateWindowW(c.lpszClassName,L"",WS_CHILD|WS_VISIBLE,x,y,cx,cy,parent,NULL,hi,NULL);
+    SetWindowLongPtrW(w,GWLP_USERDATA,(LONG_PTR)b); return w;
+}
+// history list: rows are counted in items
+static const int BARW=9,STH=22; // scroll bar width, status bar height
+static HWND g_lbar;
+static int g_lwheel=0,g_ltop=0,g_lcount=0,g_lrows=0;
+static int ListTop(){ return (int)CallWindowProcW(g_oldList,g_list,LB_GETTOPINDEX,0,0); }
+static int ListCount(){ return (int)CallWindowProcW(g_oldList,g_list,LB_GETCOUNT,0,0); }
+static int ListRows(){ RECT c; GetClientRect(g_list,&c); return std::max(1,(int)c.bottom/28); }
+static void ListTo(int top){ SendMessageW(g_list,LB_SETTOPINDEX,std::max(0,std::min(top,ListCount()-ListRows())),0); }
+static ThinBar g_lthin={ListTop,ListRows,ListCount,ListTo,-1,false};
+static void SyncBar(){ // repaint only when the position or length changed
+    if(!g_lbar) return;
+    int t=ListTop(),n=ListCount(),r=ListRows();
+    if(t!=g_ltop||n!=g_lcount||r!=g_lrows){ g_ltop=t; g_lcount=n; g_lrows=r; InvalidateRect(g_lbar,NULL,FALSE); }
+}
+// darker strip under the list
+static COLORREF SBG(){ return g_dark?RGB(18,18,18):RGB(225,225,225); }
+static HBRUSH StatusBrush(){ static HBRUSH d=CreateSolidBrush(RGB(18,18,18)),l=CreateSolidBrush(RGB(225,225,225)); return g_dark?d:l; }
 static COLORREF Line(){ return g_dark?RGB(100,100,100):RGB(160,160,160); }
 // filter drop-down: a real combo box, with the closed face painted in the theme colors
 static LRESULT CALLBACK DropProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
@@ -703,7 +773,14 @@ static void Menu(int v){
     if(c==7){ for(auto& x:ex) if(!x.mark) SensSet(x.id,!undo); SensPurge(); return; }
     if(c==1||c==2) Use(v,true,c==2); else if(c==3) Use(v,false,false); else if(c==4) Bookmark(v); else if(c==5) Delete(v); else if(c==6) ExportClips(g_win,ex);
 }
-static LRESULT CALLBACK ListProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
+static LRESULT ListMsg(HWND w,UINT m,WPARAM wp,LPARAM lp){
+    if(m==WM_MOUSEWHEEL){ // a list without its own scroll bar: scroll it here
+        UINT n=3; SystemParametersInfoW(SPI_GETWHEELSCROLLLINES,0,&n,0);
+        g_lwheel+=GET_WHEEL_DELTA_WPARAM(wp)*(n==WHEEL_PAGESCROLL?ListRows():(int)n);
+        int lines=g_lwheel/WHEEL_DELTA; g_lwheel-=lines*WHEEL_DELTA;
+        if(lines) ListTo(ListTop()-lines);
+        return 0;
+    }
     if(m==WM_KEYDOWN&&HandleKey(wp,false)) return 0;
     if(m==WM_CHAR){ if(wp>32||wp==8){ SetFocus(g_edit); SendMessageW(g_edit,WM_CHAR,wp,lp); } return 0; }
     if(m==WM_LBUTTONDOWN||m==WM_LBUTTONDBLCLK){
@@ -726,6 +803,11 @@ static LRESULT CALLBACK ListProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
         return 0;
     }
     return CallWindowProcW(g_oldList,w,m,wp,lp);
+}
+static LRESULT CALLBACK ListProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
+    LRESULT res=ListMsg(w,m,wp,lp);
+    SyncBar(); // keys, wheel, filtering and drag selecting
+    return res;
 }
 // called before the window hides, so maximized state is still readable
 static void SavePlace(){
@@ -756,7 +838,8 @@ static LRESULT CALLBACK WinProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
         { HDC dc=GetDC(g_edit); HGDIOBJ o=SelectObject(dc,g_font); TEXTMETRICW tm; GetTextMetricsW(dc,&tm); SelectObject(dc,o); ReleaseDC(g_edit,dc);
           MoveWindow(g_edit,12,6+(24-tm.tmHeight)/2,cx-114,tm.tmHeight,TRUE); } // borderless, centred inside the painted frame
         InvalidateRect(w,NULL,TRUE); MoveWindow(g_drop,cx-92,6,86,200,TRUE); // the height includes the open list
-        MoveWindow(g_list,0,36,cx,cy-63,TRUE); MoveWindow(g_status,0,cy-26,cx-112,26,TRUE); MoveWindow(g_saved,cx-112,cy-26,106,26,TRUE);
+        MoveWindow(g_list,0,36,cx-BARW-1,cy-37-STH,TRUE); MoveWindow(g_lbar,cx-BARW-1,36,BARW,cy-37-STH,TRUE); SyncBar();
+        MoveWindow(g_status,0,cy-STH,cx-112,STH,TRUE); MoveWindow(g_saved,cx-112,cy-STH,106,STH,TRUE);
         InvalidateRect(w,NULL,TRUE); InvalidateRect(g_list,NULL,TRUE); QueuePreview(); return 0; }
     case WM_WINDOWPOSCHANGED: Border(w); break;
     case WM_GETMINMAXINFO: ((MINMAXINFO*)lp)->ptMinTrackSize={275,300}; return 0;
@@ -776,9 +859,14 @@ static LRESULT CALLBACK WinProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
     case WM_TIMER: if(wp==5){ KillTimer(w,5); Track(GetForegroundWindow()); return 0; }
         if(wp==6){ if(GetAsyncKeyState(VK_SPACE)>=0){ ClosePreview(); GdiDone(); } return 0; }
         KillTimer(w,1); if((g_auto||g_peek)&&IsWindowVisible(g_win)&&!IsIconic(g_win)) ShowPreview(Sel()); return 0;
-    case WM_CTLCOLOREDIT: case WM_CTLCOLORLISTBOX: case WM_CTLCOLORSTATIC: return Colors(wp);
+    case WM_CTLCOLORSTATIC:
+        if((HWND)lp==g_status||(HWND)lp==g_saved){ SetTextColor((HDC)wp,FG()); SetBkColor((HDC)wp,SBG()); return (LRESULT)StatusBrush(); }
+        return Colors(wp);
+    case WM_CTLCOLOREDIT: case WM_CTLCOLORLISTBOX: return Colors(wp);
+    case WM_MOUSEWHEEL: SendMessageW(g_list,m,wp,lp); return 0; // wheel over the bar or status
     case WM_ERASEBKGND:{ RECT e; GetClientRect(w,&e); FillRect((HDC)wp,&e,g_brush);
-        RECT line={0,e.bottom-27,e.right,e.bottom-26}; // top border of the status area
+        RECT foot={0,e.bottom-STH,e.right,e.bottom}; FillRect((HDC)wp,&foot,StatusBrush());
+        RECT line={0,e.bottom-STH-1,e.right,e.bottom-STH}; // top border of the status area
         HBRUSH br=CreateSolidBrush(g_dark?RGB(100,100,100):RGB(180,180,180)); FillRect((HDC)wp,&line,br); DeleteObject(br);
         RECT sb={6,6,e.right-96,30}; // flat 1px frame of the search box
         br=CreateSolidBrush(g_dark?RGB(100,100,100):RGB(160,160,160)); FrameRect((HDC)wp,&sb,br); DeleteObject(br);
@@ -863,7 +951,7 @@ static void InitUI(HINSTANCE hi,HWND main){
     WNDCLASSW wc={}; wc.lpfnWndProc=WinProc; wc.hInstance=hi; wc.lpszClassName=L"ClipboardManagerHistory";
     wc.hCursor=LoadCursor(NULL,IDC_ARROW); wc.hIcon=LoadIconW(hi,MAKEINTRESOURCEW(1)); RegisterClassW(&wc);
     g_win=CreateWindowExW(0,wc.lpszClassName,L"Clipboard Manager",WS_OVERLAPPEDWINDOW,0,0,380,520,NULL,NULL,hi,NULL);
-    g_list=CreateWindowW(L"LISTBOX",NULL,WS_CHILD|WS_VISIBLE|WS_VSCROLL|LBS_NODATA|LBS_OWNERDRAWFIXED|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT,0,0,0,0,g_win,NULL,hi,NULL);
+    g_list=CreateWindowW(L"LISTBOX",NULL,WS_CHILD|WS_VISIBLE|LBS_NODATA|LBS_OWNERDRAWFIXED|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT,0,0,0,0,g_win,NULL,hi,NULL);
     NONCLIENTMETRICSW nm={}; nm.cbSize=sizeof nm; SystemParametersInfoW(SPI_GETNONCLIENTMETRICS,sizeof nm,&nm,0);
     g_font=CreateFontIndirectW(&nm.lfMessageFont); SendMessageW(g_list,WM_SETFONT,(WPARAM)g_font,0);
     g_edit=CreateWindowExW(0,L"EDIT",NULL,WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL,0,0,0,0,g_win,NULL,hi,NULL);
@@ -902,6 +990,7 @@ static void InitUI(HINSTANCE hi,HWND main){
         SetLayeredWindowAttributes(b,0,255,LWA_ALPHA); (i?g_bprev:g_bwin)=b;
     }
     g_oldList=(WNDPROC)SetWindowLongPtrW(g_list,GWLP_WNDPROC,(LONG_PTR)ListProc);
+    g_lbar=NewThinBar(g_win,&g_lthin,0,0,0,0);
     // WM_SIZE arrived before the child controls existed, so lay them out now
     RECT wr; GetClientRect(g_win,&wr); SendMessageW(g_win,WM_SIZE,0,MAKELPARAM(wr.right,wr.bottom));
     CloseHandle(CreateThread(NULL,65536,HookThread,hi,STACK_SIZE_PARAM_IS_A_RESERVATION,NULL));
