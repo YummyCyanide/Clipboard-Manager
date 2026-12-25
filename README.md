@@ -1,18 +1,26 @@
 # Clipboard Manager
 
 A lightweight native Windows clipboard manager written in C++ with the Win32 API. It keeps a history of the text, images and files you copy, saved on your PC, so you can use them again.
-
+**Author** (Made by) "Sherlock Holmes"
 **Version:** 2.3.8
 
 ## Screenshots
 
 | Main window | Filter |
 | --- | --- |
-| ![Main window](Screenshots/main-window.png) | ![Filter drop-down](Screenshots/filter.png) |
+| ![Main Window](Screenshots/main-window.png) | ![Filter Dropdown](Screenshots/filter.png) |
 
 | Settings | About |
 | --- | --- |
-| ![Settings](Screenshots/settings.png) | ![About window](Screenshots/about.png) |
+| ![Settings](Screenshots/settings.png) | ![About Window](Screenshots/about.png) |
+
+| System resource uses | Dark Mode |
+| --- | --- |
+| ![System Resource Uses](Screenshots/system-resources.png) | ![Dark Mode](Screenshots/dark-mode.png) |
+
+## Download from here
+
+Go to [Release page](https://github.com/YummyCyanide/Clipboard-Manager/releases), and download from there. Put it on startup folder or any folder in your system drive.
 
 ## Features
 
@@ -47,7 +55,7 @@ A lightweight native Windows clipboard manager written in C++ with the Win32 API
 
 The open and Quick paste shortcuts can be changed in **Settings**.
 
-## Build from source
+## Build from source (by yourself)
 
 You can build the app with [w64devkit](https://github.com/skeeto/w64devkit), a portable GCC toolkit that needs no installation.
 
@@ -105,6 +113,4 @@ When it shows `Build OK`, start `Clipboard Manager.exe`. It runs in the system t
 | `kind.h` | Text, code and link detection |
 | `app.rc`, `app.manifest`, `app.ico` | Windows resources |
 
-## Author
 
-Made by "Sherlock Holmes"
