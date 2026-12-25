@@ -14,7 +14,7 @@ A lightweight native Windows clipboard manager written in C++ with the Win32 API
 | --- | --- |
 | ![Settings](Screenshots/settings.png) | ![About Window](Screenshots/about.png) |
 
-| System resource uses | Dark Mode |
+| System Resource Uses | Dark Mode |
 | --- | --- |
 | ![System Resource Uses](Screenshots/system-resources.png) | ![Dark Mode](Screenshots/dark-mode.png) |
 
